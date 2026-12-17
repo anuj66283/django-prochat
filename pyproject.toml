@@ -10,7 +10,7 @@ where = ["src"]
 
 [project]
 name = "django-prochat"
-version = "1.0.2"
+version = "1.1.0"
 authors = [
   { name = "Anuj Bhattarai", email = "anujbhattarai66283@gmail.com" },
 ]

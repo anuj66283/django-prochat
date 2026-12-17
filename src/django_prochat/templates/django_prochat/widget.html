@@ -8,7 +8,7 @@
         style="height: 250px; resize: vertical; width: 100%; font-family: monospace; padding: 10px; box-sizing: border-box; border: 1px solid #ccc; border-radius: 4px; overflow-y: auto; display: block; white-space: pre;">{{ widget.value|default_if_none:"" }}</textarea>
     </div>
 
-    <div style="flex: 1; max-width: 50%;">
+    <div class="prochat-viewer-panel" style="flex: 1; max-width: 50%;">
       <h4 style="margin: 0 0 10px 0;">JSON Viewer</h4>
       <div class="prochat-json-viewer"
         style="background: #f8f8f8; padding: 10px; overflow-y: auto; border: 1px solid #ccc; font-family: monospace; border-radius: 4px; box-sizing: border-box; overflow-wrap: break-word;">
@@ -17,31 +17,41 @@
 
   </div>
 
-  <div style="width: 100%;">
+  <div class="prochat-preview-panel" style="width: 100%;">
     <h4 style="margin: 0 0 10px 0;">ProChat Preview</h4>
     <div class="prochat-preview"
       style="border: 1px solid #ccc; border-radius: 4px; padding: 10px; background: #fff; min-height: 200px;">
-      <div id="prochat-root"></div>
+      <div class="prochat-root"></div>
     </div>
   </div>
 
-  {{ widget.value|default_if_none:"{}"|json_script:"prochat-data" }}
+  {{ widget.payload|json_script }}
 
 </div>
 
 <script>
   (function () {
-    const scriptTag = document.getElementById("prochat-data");
-    const rootDiv = document.getElementById("prochat-root");
+    const widget = document.currentScript.previousElementSibling;
+    const scriptTag = widget.querySelector('script[type="application/json"]');
+    const rootDiv = widget.querySelector('.prochat-root');
+    const rawInput = widget.querySelector('.prochat-raw-input');
+    const jsonViewer = widget.querySelector('.prochat-json-viewer');
 
-    const rawInput = document.querySelector(`textarea[name="{{ widget.name }}"]`);
-    const jsonViewer = document.querySelector('.prochat-json-viewer');
+    const viewerPanel = widget.querySelector('.prochat-viewer-panel');
+    const previewPanel = widget.querySelector('.prochat-preview-panel');
 
-    if (!scriptTag || !rootDiv) return;
+    if (!scriptTag || !rootDiv || rawInput?.name.includes('__prefix__')) return;
+
+    function showError(title, message) {
+      const span = document.createElement('span');
+      span.style.color = 'red';
+      span.textContent = message ? `${title}: ${message}` : title;
+      rootDiv.replaceChildren(span);
+    }
 
     if (rawInput && jsonViewer) {
       const resizeObserver = new ResizeObserver(() => {
-        jsonViewer.style.height = rawInput.offsetHeight + 'px';
+        if (rawInput.offsetHeight) jsonViewer.style.height = rawInput.offsetHeight + 'px';
       });
       resizeObserver.observe(rawInput);
     }
@@ -75,7 +85,15 @@
           displayValue = `\`\n${actualValue}\n\``;
         }
 
-        div.innerHTML = `<strong style="color: #c82829;">${key}:</strong> <span style="color: #718c00; white-space: pre-wrap; word-break: break-all;">${displayValue}</span>`;
+        const label = document.createElement('strong');
+        label.style.color = "#c82829";
+        label.textContent = `${key}:`;
+
+        const content = document.createElement('span');
+        content.style.cssText = "color: #718c00; white-space: pre-wrap; word-break: break-all;";
+        content.textContent = displayValue;
+
+        div.append(label, ' ', content);
         return div;
       }
 
@@ -88,8 +106,14 @@
       summary.style.color = "#4271ae";
       summary.style.padding = "2px 0";
 
-      const typeLabel = isStringifiedJson ? ' <em style="color:#8e908c; font-weight:normal; font-size: 0.9em;">(Parsed String)</em>' : '';
-      summary.innerHTML = `${key}${typeLabel} ${Array.isArray(actualValue) ? '[...]' : '{...}'}`;
+      summary.append(`${key} `);
+      if (isStringifiedJson) {
+        const typeLabel = document.createElement('em');
+        typeLabel.style.cssText = "color: var(--body-quiet-color, #777); font-weight:normal; font-size: 0.9em;";
+        typeLabel.textContent = "(Parsed String)";
+        summary.append(typeLabel, ' ');
+      }
+      summary.append(Array.isArray(actualValue) ? '[...]' : '{...}');
 
       details.appendChild(summary);
 
@@ -100,26 +124,40 @@
       return details;
     }
 
-    try {
-      const rawData = JSON.parse(scriptTag.textContent);
-      const parsed = typeof rawData === "string" ? JSON.parse(rawData) : rawData;
+    const payload = JSON.parse(scriptTag.textContent);
 
-      if (jsonViewer) {
+    let parsed;
+    try {
+      const rawData = JSON.parse(payload.raw ?? "{}");
+      parsed = typeof rawData === "string" ? JSON.parse(rawData) : rawData;
+    } catch (error) {
+      viewerPanel.hidden = true;
+      previewPanel.hidden = true;
+      rawInput.parentElement.style.maxWidth = '100%';
+      return;
+    }
+
+    try {
+      if (parsed === null) {
+        viewerPanel.hidden = true;
+      } else if (jsonViewer) {
         const rootTree = createCollapsibleTree('Root', parsed);
         rootTree.open = true;
         jsonViewer.appendChild(rootTree);
       }
 
-      const jsonData = parsed?.json;
-
-      if (!jsonData) {
-        rootDiv.innerHTML = "<span style='color:red;'>Cannot find 'json' key in data, or it is empty.</span>";
+      if (payload.error) {
+        showError("Fallback failed", payload.error);
+      } else if (!payload.screen) {
+        previewPanel.hidden = true;
       } else if (typeof ProChat === 'undefined') {
-        rootDiv.innerText = "ProChat library is missing";
+        showError("ProChat library is missing");
         console.error("ProChat is not defined.");
       } else {
         ProChat({
-          json: jsonData,
+          message: payload.screen,
+          container: rootDiv,
+          id: `prochat-${rawInput.name}`,
           onActionListener: (action) => console.log(action),
           debug: true,
           width: "100%",
@@ -127,8 +165,7 @@
       }
     } catch (error) {
       console.error("Error parsing ProChat widget data:", error);
-      rootDiv.innerHTML = `<span style='color:red;'><b>Invalid JSON Format:</b> ${error.message}</span>`;
-      if (jsonViewer) jsonViewer.innerHTML = `<em style="color:red;">Cannot build viewer due to syntax error. Please fix the raw JSON.</em>`;
+      showError("Preview failed", error.message);
     }
   })();
 </script>
