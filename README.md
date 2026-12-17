@@ -26,7 +26,30 @@ class YourModelAdmin(admin.ModelAdmin):
     form = YourModelAdminForm
 
 ```
-**Note:** Field storing prochat response should be a `JsonField` and response should contain `json` key.
+**Note:** Field storing prochat response should be a `JsonField`. By default the widget renders the `json` key.
+
+### Options
+
+All are optional.
+
+```python
+def from_text(text, title):
+    return build_screen(title, text)
+
+
+ProchatWidget(
+    key="prochat_message",  # key to render, default "json"
+    fallback=from_text,  # called if the key is missing or empty
+    fallback_keys=[
+        "text"
+    ],  # stored values, passed positionally in this order (None if absent)
+    fallback_kwargs={"title": "Bot"},  # your own keyword arguments
+)
+```
+
+The preview is hidden when there is nothing to show, including when none of the `fallback_keys` has a value. Invalid JSON hides both the viewer and the preview.
+
+The fallback only affects the preview; nothing is saved. It runs only when the stored data is a JSON object.
 
 3. Run `python manage.py collectstatic` then start the server.
 
@@ -37,6 +60,4 @@ class YourModelAdmin(admin.ModelAdmin):
 - [ ] Improve the UI
 - [ ] Add live preview
 - [ ] Parse the raw response and display in human readable format
-- [ ] Let user decide how they want to store the prochat response
-
-
+- [ ] Let user decide how they want to store the prochat response   
